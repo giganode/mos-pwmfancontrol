@@ -112,8 +112,22 @@ case "$1" in
     fi
     CONFIG_EXISTS="false"
     [ -f "$CONFIG_FILE" ] && CONFIG_EXISTS="true"
-    VERSION=$("$FAN2GO_BIN" --no-color --no-style version 2>/dev/null | head -n1 | tr -d ' \t\r\n')
-    echo "{\"running\":$RUNNING,\"pid\":$PIDS,\"version\":\"$VERSION\",\"config_exists\":$CONFIG_EXISTS}"
+    # Extract the semver from the output; fan2go prints bootstrap banner
+    # lines ("Color output disabled" / "Styled output disabled") to stdout
+    # when --no-color/--no-style are used, so head -n1 is not safe here.
+    VERSION=$("$FAN2GO_BIN" --no-color --no-style version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)
+    # Fan curve analysis ("learning") sweeps the PWM range per fan on the
+    # first start (no curve data in the DB yet). The log is truncated on
+    # every start, so marker counts reflect the current run: one
+    # "Measuring RPM curve" per fan being analyzed, one "Starting controller
+    # loop" per fan that finished. More markers than finished = analyzing.
+    ANALYZING="false"
+    if [ "$RUNNING" = "true" ] && [ -f "$LOG_FILE" ]; then
+      MEASURING=$(grep -c "Measuring RPM curve" "$LOG_FILE" 2>/dev/null || true)
+      LOOPED=$(grep -c "Starting controller loop" "$LOG_FILE" 2>/dev/null || true)
+      [ "${MEASURING:-0}" -gt "${LOOPED:-0}" ] && ANALYZING="true"
+    fi
+    echo "{\"running\":$RUNNING,\"pid\":$PIDS,\"version\":\"$VERSION\",\"config_exists\":$CONFIG_EXISTS,\"analysis\":$ANALYZING}"
   ;;
 
   start)
@@ -146,14 +160,16 @@ case "$1" in
   ;;
 
   detect)
-    "$FAN2GO_BIN" --no-color --no-style detect 2>&1
+    # Filter fan2go's bootstrap banner lines (they go to stdout)
+    "$FAN2GO_BIN" --no-color --no-style detect 2>&1 | grep -vE 'Color output disabled|Styled output disabled'
     exit 0
   ;;
 
   validate)
     ensure_config || exit 1
     # Always exit 0 so the output (including validation errors) reaches the UI
-    "$FAN2GO_BIN" --no-color --no-style -c "$CONFIG_FILE" config validate 2>&1
+    # Filter fan2go's bootstrap banner lines (they go to stdout)
+    "$FAN2GO_BIN" --no-color --no-style -c "$CONFIG_FILE" config validate 2>&1 | grep -vE 'Color output disabled|Styled output disabled'
     exit 0
   ;;
 
@@ -174,7 +190,8 @@ case "$1" in
   ;;
 
   version)
-    "$FAN2GO_BIN" --no-color --no-style version 2>&1
+    # Filter fan2go's bootstrap banner lines (they go to stdout)
+    "$FAN2GO_BIN" --no-color --no-style version 2>&1 | grep -vE 'Color output disabled|Styled output disabled'
   ;;
 
   *)

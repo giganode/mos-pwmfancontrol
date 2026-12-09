@@ -8,6 +8,7 @@
     "config_file": "Konfigurationsdatei",
     "config_exists": "vorhanden",
     "config_missing": "fehlt",
+    "analyzing": "Lüfterkurven werden gerade angelernt: fan2go misst pro Lüfter die Drehzahlkurve und regelt die Lüfter dazu vorübergehend hoch und runter. Das dauert beim Erststart ca. 1–2 Minuten pro Lüfter und wird nur einmal benötigt – die gemessenen Werte werden persistent gespeichert.",
     "start": "Starten",
     "stop": "Stoppen",
     "restart": "Neu starten",

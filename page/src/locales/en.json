@@ -8,6 +8,7 @@
     "config_file": "Config file",
     "config_exists": "present",
     "config_missing": "missing",
+    "analyzing": "Fan curves are being learned: fan2go measures each fan's RPM curve and temporarily ramps the fans up and down. On first start this takes about 1-2 minutes per fan and only happens once - the measured values are stored persistently.",
     "start": "Start",
     "stop": "Stop",
     "restart": "Restart",

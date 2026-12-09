@@ -61,6 +61,15 @@
               </v-btn>
             </v-col>
           </v-row>
+          <v-alert
+            v-if="status.running && status.analysis"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mt-3"
+          >
+            {{ $t('plugin_pwmfancontrol.analyzing') }}
+          </v-alert>
         </v-card-text>
       </v-card>
 
@@ -258,6 +267,7 @@ const status = reactive({
   pid: null,
   version: '',
   config_exists: false,
+  analysis: false,
 });
 
 const settings = reactive({
@@ -328,6 +338,7 @@ const fetchStatus = async () => {
       status.pid = data.output.pid ?? null;
       status.version = data.output.version || '';
       status.config_exists = data.output.config_exists === true;
+      status.analysis = data.output.analysis === true;
     }
   } catch (e) {
     console.error('Failed to fetch status:', e);
