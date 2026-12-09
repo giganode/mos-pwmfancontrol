@@ -547,7 +547,7 @@ onMounted(async () => {
     loading.value = false;
   }
 
-  statusInterval = setInterval(fetchStatus, 15000);
+  statusInterval = setInterval(fetchStatus, 5000);
   stateInterval = setInterval(fetchState, 5000);
 });
 
