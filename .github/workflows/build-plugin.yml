@@ -33,9 +33,10 @@ jobs:
       - name: Download fan2go
         run: |
           FAN2GO_VERSION=0.16.0
-          wget -q "https://github.com/markusressel/fan2go/releases/download/${FAN2GO_VERSION}/fan2go-linux-amd64"
-          wget -q "https://github.com/markusressel/fan2go/releases/download/${FAN2GO_VERSION}/SHA256SUMS"
-          grep " fan2go-linux-amd64$" SHA256SUMS | sha256sum -c -
+          # fan2go 0.16.0 ships no SHA256SUMS asset, so pin the expected hash.
+          EXPECTED_SHA256="92e198af68b8d9e34bb1491b2a6a5e369239422c4d6a364fbc9474c4dc3818fe"
+          wget -q "https://github.com/markusressel/fan2go/releases/download/${FAN2GO_VERSION}/fan2go-linux-amd64" -O fan2go-linux-amd64
+          echo "${EXPECTED_SHA256}  fan2go-linux-amd64" | sha256sum -c -
           mv fan2go-linux-amd64 fan2go
 
       - name: Setup Node.js
