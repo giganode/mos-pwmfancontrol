@@ -1,0 +1,90 @@
+# ============================================================================
+# MOS PWM Fan Control - fan2go configuration
+# ============================================================================
+# This file is managed by the MOS "PWM Fan Control" plugin and located at
+# /boot/optional/plugins/pwmfancontrol/fan2go.yaml
+# (persistent plugin dir on the USB stick - MOS runs from RAM, so /etc
+# would not survive a reboot)
+#
+# Getting started:
+#   1. Open the plugin page in MOS and click "Detect Hardware" to list the
+#      fans and temperature sensors available on your system.
+#   2. Uncomment the sections below and adapt them to your hardware
+#      (platform, rpmChannel/pwmChannel, index, curve steps).
+#   3. Use "Validate Config" to check your changes, then start the daemon.
+#
+# Note: fan2go exits when no fan is configured ("No valid fan configurations"),
+#       so you need to uncomment and adapt the fan/sensor/curve sections
+#       below before the daemon can run.
+#
+# Full documentation: https://github.com/markusressel/fan2go
+
+# The path of the database file (fan curve analysis results, etc.)
+# Must be persistent: MOS runs from RAM, and a fresh DB means fan2go
+# re-runs its fan curve analysis (loud fan sweep) on every reboot.
+dbPath: "/boot/optional/plugins/pwmfancontrol/fan2go.db"
+
+# The built-in read-only API is used by the plugin's dashboard.
+api:
+  # Whether to enable the API or not
+  enabled: true
+  # The host to listen for connections
+  host: 127.0.0.1
+  # The port to listen for connections
+  port: 9001
+
+# ----------------------------------------------------------------------------
+# A list of fans to control
+# ----------------------------------------------------------------------------
+#fans:
+#  # A user defined ID, used for logging only
+#  - id: cpu
+#    # The type of fan configuration: hwmon | nvidia | file | cmd
+#    hwmon:
+#      # Regex matching a controller platform from "fan2go detect",
+#      # e.g. "nct6798", "it8620", "corsaircpro-.*", ...
+#      platform: nct6798
+#      # Channel of this fan's RPM sensor as displayed by "fan2go detect"
+#      rpmChannel: 1
+#      # PWM channel that controls this fan (defaults to the RPM channel)
+#      pwmChannel: 1
+#    # Keep the fan from ever stopping completely
+#    neverStop: true
+#    # The curve used to determine the fan speed (see curves below)
+#    curve: cpu_curve
+#    # (Optional) lowest PWM value at which the fan keeps spinning
+#    minPwm: 30
+#    # (Optional) lowest PWM value at which the fan starts spinning
+#    startPwm: 30
+#    # (Optional) limit the maximum fan speed (0..255)
+#    maxPwm: 255
+
+# ----------------------------------------------------------------------------
+# A list of temperature sensors to monitor
+# ----------------------------------------------------------------------------
+#sensors:
+#  - id: cpu_package
+#    # The type of sensor configuration: hwmon | nvidia | file | cmd | disk
+#    hwmon:
+#      # Regex matching a controller platform from "fan2go detect",
+#      # e.g. "coretemp", "it8620", ...
+#      platform: coretemp
+#      # Index of this sensor as displayed by "fan2go detect"
+#      index: 1
+
+# ----------------------------------------------------------------------------
+# A list of fan speed curves
+# (speed values: 0% = fan off, 1% = minimum, 100% = maximum)
+# ----------------------------------------------------------------------------
+#curves:
+#  - id: cpu_curve
+#    # The type of curve: linear | staircase | pid | function
+#    linear:
+#      # The sensor ID used as temperature input (see sensors above)
+#      sensor: cpu_package
+#      # Steps: sensor value (degrees Celsius) -> fan speed
+#      steps:
+#        - 40: 0%    # up to 40°C the fan is stopped (unless neverStop)
+#        - 41: 1%    # from 41°C the fan runs at its minimum speed
+#        - 65: 33%   # at 65°C the fan runs at 33% speed
+#        - 80: 100%  # from 80°C on the fan runs at full speed

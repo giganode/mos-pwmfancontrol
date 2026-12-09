@@ -1,0 +1,184 @@
+#!/bin/bash
+
+# ============================================================================
+# MOS PWM Fan Control - fan2go control wrapper
+# ============================================================================
+# Installed to /usr/bin/plugins/fan2go_ctl and executed through the MOS
+# plugin query API (POST /api/v1/mos/plugins/query).
+#
+# Usage: fan2go_ctl {status|start|stop|restart|reload|detect|validate|state|version}
+
+FAN2GO_BIN="/usr/bin/fan2go"
+# Config lives in the plugin's persistent base dir on the USB stick.
+# MOS runs from RAM (read-only rootfs): /etc would be wiped on every reboot.
+CONFIG_FILE="/boot/optional/plugins/pwmfancontrol/fan2go.yaml"
+EXAMPLE_CONFIG="/usr/share/fan2go/fan2go.yaml.example"
+PID_FILE="/var/run/mos-pwmfancontrol.pid"
+LOG_FILE="/var/log/mos-pwmfancontrol.log"
+API_HOST="127.0.0.1"
+API_PORT="9001"
+
+is_running() {
+  if [ -f "$PID_FILE" ]; then
+    PID=$(cat "$PID_FILE" 2>/dev/null)
+    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+      return 0
+    fi
+    # Stale PID file
+    rm -f "$PID_FILE"
+  fi
+  return 1
+}
+
+ensure_config() {
+  if [ ! -f "$CONFIG_FILE" ]; then
+    if [ -f "$EXAMPLE_CONFIG" ]; then
+      mkdir -p "$(dirname "$CONFIG_FILE")"
+      cp "$EXAMPLE_CONFIG" "$CONFIG_FILE"
+      echo "Created default config at $CONFIG_FILE"
+    else
+      echo "Error: no config found at $CONFIG_FILE" >&2
+      return 1
+    fi
+  fi
+  return 0
+}
+
+do_start() {
+  if is_running; then
+    echo "Already running (PID: $(cat "$PID_FILE"))"
+    return 0
+  fi
+
+  if [ ! -x "$FAN2GO_BIN" ]; then
+    echo "Error: $FAN2GO_BIN not found or not executable" >&2
+    return 1
+  fi
+
+  ensure_config || return 1
+  # Note: fan2go creates the dbPath parent dir itself (persistence.Init)
+
+  # Truncate the log on every start; fan2go writes its runtime log there
+  nohup "$FAN2GO_BIN" -c "$CONFIG_FILE" > "$LOG_FILE" 2>&1 &
+  NEWPID=$!
+  echo "$NEWPID" > "$PID_FILE"
+  sleep 1.5
+
+  if kill -0 "$NEWPID" 2>/dev/null; then
+    echo "Started (PID: $NEWPID)"
+    return 0
+  fi
+
+  rm -f "$PID_FILE"
+  echo "Failed to start fan2go. Last log lines:" >&2
+  tail -n 10 "$LOG_FILE" >&2 2>/dev/null
+  return 1
+}
+
+do_stop() {
+  if is_running; then
+    PID=$(cat "$PID_FILE")
+    # SIGTERM: fan2go hands fan control back (onExit: restore)
+    kill "$PID" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+      kill -0 "$PID" 2>/dev/null || break
+      sleep 0.5
+    done
+    kill -9 "$PID" 2>/dev/null
+    rm -f "$PID_FILE"
+    echo "Stopped"
+  else
+    echo "Not running"
+  fi
+}
+
+# Commands that require the fan2go binary
+case "$1" in
+  detect|validate|version)
+    if [ ! -x "$FAN2GO_BIN" ]; then
+      echo "Error: $FAN2GO_BIN not found or not executable" >&2
+      exit 1
+    fi
+    ;;
+esac
+
+case "$1" in
+  status)
+    RUNNING="false"
+    PIDS="null"
+    if is_running; then
+      RUNNING="true"
+      PIDS=$(cat "$PID_FILE")
+    fi
+    CONFIG_EXISTS="false"
+    [ -f "$CONFIG_FILE" ] && CONFIG_EXISTS="true"
+    VERSION=$("$FAN2GO_BIN" --no-color --no-style version 2>/dev/null | head -n1 | tr -d ' \t\r\n')
+    echo "{\"running\":$RUNNING,\"pid\":$PIDS,\"version\":\"$VERSION\",\"config_exists\":$CONFIG_EXISTS}"
+  ;;
+
+  start)
+    do_start
+  ;;
+
+  stop)
+    do_stop
+  ;;
+
+  restart)
+    do_stop
+    do_start
+  ;;
+
+  reload)
+    # fan2go reloads its config on SIGHUP (it validates the new config
+    # first; if invalid it keeps running with the current config)
+    if is_running; then
+      PID=$(cat "$PID_FILE")
+      if kill -HUP "$PID" 2>/dev/null; then
+        echo "Reload signal sent (PID: $PID)"
+      else
+        echo "Failed to send reload signal" >&2
+        exit 1
+      fi
+    else
+      echo "Not running - config will be applied on next start"
+    fi
+  ;;
+
+  detect)
+    "$FAN2GO_BIN" --no-color --no-style detect 2>&1
+    exit 0
+  ;;
+
+  validate)
+    ensure_config || exit 1
+    # Always exit 0 so the output (including validation errors) reaches the UI
+    "$FAN2GO_BIN" --no-color --no-style -c "$CONFIG_FILE" config validate 2>&1
+    exit 0
+  ;;
+
+  state)
+    # Live data from the fan2go REST API (read-only)
+    if ! curl -sf -m 2 "http://${API_HOST}:${API_PORT}/alive/" > /dev/null 2>&1; then
+      echo '{"error":"api_unreachable"}'
+      exit 0
+    fi
+    FANS=$(curl -sf -m 5 "http://${API_HOST}:${API_PORT}/fan/" 2>/dev/null)
+    SENSORS=$(curl -sf -m 5 "http://${API_HOST}:${API_PORT}/sensor/" 2>/dev/null)
+    [ -z "$FANS" ] && FANS='{}'
+    [ -z "$SENSORS" ] && SENSORS='{}'
+    if ! jq -cn --argjson fans "$FANS" --argjson sensors "$SENSORS" '{fans:$fans,sensors:$sensors}' 2>/dev/null; then
+      echo '{"error":"invalid_api_response"}'
+    fi
+    exit 0
+  ;;
+
+  version)
+    "$FAN2GO_BIN" --no-color --no-style version 2>&1
+  ;;
+
+  *)
+    echo "Usage: fan2go_ctl {status|start|stop|restart|reload|detect|validate|state|version}" >&2
+    exit 1
+  ;;
+esac

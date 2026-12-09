@@ -1,1 +1,37 @@
-
+{
+  "plugin_pwmfancontrol": {
+    "title": "PWM-Lüftersteuerung",
+    "status": "Status",
+    "version": "Version:",
+    "running": "Läuft",
+    "not_running": "Gestoppt",
+    "config_file": "Konfigurationsdatei",
+    "config_exists": "vorhanden",
+    "config_missing": "fehlt",
+    "start": "Starten",
+    "stop": "Stoppen",
+    "restart": "Neu starten",
+    "settings": "Einstellungen",
+    "auto_start": "Autostart beim Booten",
+    "save_settings": "Einstellungen speichern",
+    "live_data": "Lüfter & Sensoren",
+    "fans": "Lüfter",
+    "sensors": "Sensoren",
+    "no_fans": "Keine Lüfter konfiguriert",
+    "no_sensors": "Keine Sensoren konfiguriert",
+    "api_unreachable": "Live-Daten nicht verfügbar: fan2go läuft nicht oder die API ist deaktiviert (api.enabled in der Konfiguration).",
+    "rpm": "RPM",
+    "pwm": "PWM",
+    "curve": "Kurve",
+    "temperature": "Temperatur",
+    "config": "Konfiguration",
+    "config_hint": "fan2go-Konfiguration (YAML). Der laufende Daemon lädt die Konfiguration nach dem Speichern automatisch neu.",
+    "config_placeholder": "# fan2go.yaml",
+    "save_config": "Konfiguration speichern",
+    "reload_config": "Von Datenträger neu laden",
+    "tools": "Werkzeuge",
+    "detect_hardware": "Hardware erkennen",
+    "validate_config": "Konfiguration prüfen",
+    "close": "Schließen"
+  }
+}

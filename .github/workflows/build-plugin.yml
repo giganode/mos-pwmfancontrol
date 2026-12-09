@@ -58,12 +58,18 @@ jobs:
           PKG_DIR="${PKG_NAME}_amd64"
 
           mkdir -p ${PKG_DIR}/usr/bin/plugins
+          mkdir -p ${PKG_DIR}/usr/share/fan2go
           mkdir -p ${PKG_DIR}/var/www/mos-plugins/pwmfancontrol
           mkdir -p ${PKG_DIR}/DEBIAN
 
           cp fan2go ${PKG_DIR}/usr/bin/
           chmod +x ${PKG_DIR}/usr/bin/fan2go
           ln -s /usr/bin/fan2go ${PKG_DIR}/usr/bin/plugins/fan2go
+
+          cp fan2go_ctl ${PKG_DIR}/usr/bin/plugins/fan2go_ctl
+          chmod +x ${PKG_DIR}/usr/bin/plugins/fan2go_ctl
+
+          cp fan2go.yaml.example ${PKG_DIR}/usr/share/fan2go/fan2go.yaml.example
 
           cp -R page/dist/pwmfancontrol/* ${PKG_DIR}/var/www/mos-plugins/pwmfancontrol/
 
@@ -78,6 +84,7 @@ jobs:
           cat > ${PKG_DIR}/DEBIAN/postinst << 'EOF'
           #!/bin/bash
           chmod +x /usr/bin/fan2go
+          chmod +x /usr/bin/plugins/fan2go_ctl
           exit 0
           EOF
           chmod +x ${PKG_DIR}/DEBIAN/postinst
