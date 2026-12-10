@@ -170,14 +170,7 @@
             {{ $t('plugin_pwmfancontrol.config_hint') }}
           </div>
           <v-progress-circular v-if="loadingConfig" size="20" indeterminate color="secondary" class="mb-2" />
-          <v-textarea
-            v-model="configContent"
-            rows="22"
-            hide-details
-            variant="outlined"
-            class="config-editor"
-            :placeholder="$t('plugin_pwmfancontrol.config_placeholder')"
-          />
+          <div ref="configEditor" class="config-editor"></div>
           <div class="d-flex ga-2 mt-4">
             <v-btn color="primary" @click="saveConfig" :loading="savingConfig">
               <v-icon start>mdi-content-save</v-icon>
@@ -239,7 +232,12 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, getCurrentInstance } from 'vue';
+import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, getCurrentInstance } from 'vue';
+import { useTheme } from 'vuetify';
+import { EditorView, basicSetup } from 'codemirror';
+import { EditorState } from '@codemirror/state';
+import { yaml } from '@codemirror/lang-yaml';
+import { oneDark } from '@codemirror/theme-one-dark';
 
 const PLUGIN_NAME = 'pwmfancontrol';
 // Persistent plugin dir on the USB stick (MOS runs from RAM; /etc is volatile)
@@ -282,6 +280,10 @@ const state = reactive({
 const stateError = ref('');
 const configContent = ref('');
 const configPath = CONFIG_PATH;
+const configEditor = ref(null);
+
+const theme = useTheme();
+let configEditorView = null;
 
 let statusInterval = null;
 let stateInterval = null;
@@ -446,6 +448,53 @@ const saveSettings = async () => {
   }
 };
 
+const createConfigEditor = () => {
+  if (!configEditor.value || configEditorView) return;
+  const extensions = [
+    basicSetup,
+    yaml(),
+    EditorView.lineWrapping,
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) {
+        configContent.value = update.state.doc.toString();
+      }
+    }),
+  ];
+  if (theme.global.current.value.dark) {
+    extensions.push(oneDark);
+  }
+  configEditorView = new EditorView({
+    state: EditorState.create({ doc: configContent.value || '', extensions }),
+    parent: configEditor.value,
+  });
+};
+
+const destroyConfigEditor = () => {
+  if (configEditorView) {
+    configEditorView.destroy();
+    configEditorView = null;
+  }
+};
+
+// Sync external changes (e.g. "reload config") into the editor.
+// Guarded against loops: the updateListener keeps configContent identical
+// to the document, so no dispatch happens for user edits.
+watch(configContent, (value) => {
+  if (!configEditorView) return;
+  const current = configEditorView.state.doc.toString();
+  if (value !== current) {
+    configEditorView.dispatch({
+      changes: { from: 0, to: current.length, insert: value },
+    });
+  }
+});
+
+// Recreate the editor when the MOS theme switches between light and dark.
+watch(() => theme.global.current.value.dark, () => {
+  destroyConfigEditor();
+  createConfigEditor();
+});
+
 const fetchConfig = async () => {
   loadingConfig.value = true;
   try {
@@ -547,6 +596,11 @@ onMounted(async () => {
     loading.value = false;
   }
 
+  // The config card lives behind the loading skeleton (v-else), so the
+  // editor container only exists once loading is false and the DOM updated.
+  await nextTick();
+  createConfigEditor();
+
   statusInterval = setInterval(fetchStatus, 5000);
   stateInterval = setInterval(fetchState, 5000);
 });
@@ -554,14 +608,26 @@ onMounted(async () => {
 onUnmounted(() => {
   if (statusInterval) clearInterval(statusInterval);
   if (stateInterval) clearInterval(stateInterval);
+  destroyConfigEditor();
 });
 </script>
 
 <style scoped>
-.config-editor :deep(textarea) {
+.config-editor {
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.38);
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgb(var(--v-theme-surface));
+}
+
+.config-editor :deep(.cm-editor) {
+  height: 480px;
   font-family: Consolas, Monaco, 'Courier New', monospace;
   font-size: 13px;
-  line-height: 1.5;
+}
+
+.config-editor :deep(.cm-scroller) {
+  font-family: inherit;
 }
 
 .tool-output {

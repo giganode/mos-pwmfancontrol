@@ -27,7 +27,6 @@
     "temperature": "Temperature",
     "config": "Configuration",
     "config_hint": "fan2go configuration (YAML). The running daemon automatically reloads the config after saving.",
-    "config_placeholder": "# fan2go.yaml",
     "save_config": "Save Config",
     "reload_config": "Reload from disk",
     "tools": "Tools",
