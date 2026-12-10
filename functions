@@ -18,7 +18,9 @@ PID_FILE="/var/run/mos-pwmfancontrol.pid"
 stop_daemon() {
   if [ -f "$PID_FILE" ]; then
     PID=$(cat "$PID_FILE" 2>/dev/null)
-    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+    # Only signal the process if it really is fan2go (PID reuse guard):
+    # never send signals to an unrelated process that inherited the PID
+    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && grep -q "fan2go" "/proc/$PID/cmdline" 2>/dev/null; then
       # SIGTERM: fan2go hands fan control back to the BIOS/automatic control
       kill "$PID" 2>/dev/null
       for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do

@@ -18,13 +18,20 @@ LOG_FILE="/var/log/mos-pwmfancontrol.log"
 API_HOST="127.0.0.1"
 API_PORT="9001"
 
+# Verify that the process with the given PID really is fan2go by checking
+# its /proc cmdline. Guards against PID reuse: after a crash the PID in the
+# file can belong to an unrelated process, which must never be signaled.
+is_fan2go_pid() {
+  grep -q "fan2go" "/proc/$1/cmdline" 2>/dev/null
+}
+
 is_running() {
   if [ -f "$PID_FILE" ]; then
     PID=$(cat "$PID_FILE" 2>/dev/null)
-    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && is_fan2go_pid "$PID"; then
       return 0
     fi
-    # Stale PID file
+    # Stale PID file, or the PID was reused by another process
     rm -f "$PID_FILE"
   fi
   return 1
@@ -64,7 +71,7 @@ do_start() {
   echo "$NEWPID" > "$PID_FILE"
   sleep 1.5
 
-  if kill -0 "$NEWPID" 2>/dev/null; then
+  if kill -0 "$NEWPID" 2>/dev/null && is_fan2go_pid "$NEWPID"; then
     echo "Started (PID: $NEWPID)"
     return 0
   fi
