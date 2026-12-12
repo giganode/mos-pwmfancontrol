@@ -55,6 +55,8 @@ mos_start_after_services() {
   AUTO_START=$(jq -r '.auto_start // false' "$PLG_SETTINGS" 2>/dev/null)
 
   if [ "$AUTO_START" == "true" ] ; then
-    /usr/bin/plugins/fan2go_ctl start
+    # MOS_BOOT suppresses the start notification: at boot nobody is at the
+    # UI, and a "gestartet" message on every reboot would be noise.
+    MOS_BOOT=1 /usr/bin/plugins/fan2go_ctl start
   fi
 }

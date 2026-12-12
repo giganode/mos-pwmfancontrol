@@ -17,6 +17,17 @@ PID_FILE="/var/run/mos-pwmfancontrol.pid"
 LOG_FILE="/var/log/mos-pwmfancontrol.log"
 API_HOST="127.0.0.1"
 API_PORT="9001"
+NOTIFY_SOCKET="/run/mos-notify.sock"
+NOTIFY_TITLE="PWM Fan Control"
+
+# Best-effort notification via MOS' first-party notify command.
+# A missing socket/binary or a failing send must never break the daemon
+# operation, so every error is swallowed and the call is time-boxed.
+notify_user() {
+  [ -S "$NOTIFY_SOCKET" ] || return 0
+  [ -x /usr/local/bin/notify ] || return 0
+  timeout 2 /usr/local/bin/notify -t "$NOTIFY_TITLE" -m "$1" -p normal >/dev/null 2>&1 || true
+}
 
 # Verify that the process with the given PID really is fan2go by checking
 # its /proc cmdline. Guards against PID reuse: after a crash the PID in the
@@ -73,6 +84,11 @@ do_start() {
 
   if kill -0 "$NEWPID" 2>/dev/null && is_fan2go_pid "$NEWPID"; then
     echo "Started (PID: $NEWPID)"
+    # No notification for the boot autostart (MOS_BOOT), only for
+    # user/MOS-API triggered starts.
+    if [ -z "${MOS_BOOT:-}" ]; then
+      notify_user "gestartet (PID $NEWPID)"
+    fi
     return 0
   fi
 
@@ -94,6 +110,7 @@ do_stop() {
     kill -9 "$PID" 2>/dev/null
     rm -f "$PID_FILE"
     echo "Stopped"
+    notify_user "gestoppt (PID $PID)"
   else
     echo "Not running"
   fi

@@ -17,6 +17,8 @@ curves, with a web UI inside MOS and persistent fan curve data.
   - tools: hardware detection and config validation
 - Optional auto-start on boot
 - Read-only REST API of fan2go for live data (localhost)
+- MOS notification on manual start/stop (delivered to whatever notify
+  providers are configured, e.g. Discord, Gotify or Email)
 
 ## How it works
 
