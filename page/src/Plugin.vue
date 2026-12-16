@@ -108,63 +108,34 @@
           <div v-if="stateError" class="text-subtitle-2 text-medium-emphasis">
             {{ stateError }}
           </div>
-          <v-row v-else>
-            <v-col cols="12" md="6">
-              <div class="text-subtitle-1 font-weight-medium mb-3">{{ $t('plugin_pwmfancontrol.fans') }}</div>
-              <div v-if="fanCount === 0" class="text-center text-medium-emphasis">
-                {{ $t('plugin_pwmfancontrol.no_fans') }}
-              </div>
-              <div v-else>
-                <div v-for="(fan, id) in state.fans" :key="id" class="mb-4">
-                  <div class="d-flex align-center mb-2">
-                    <span class="text-subtitle-2">{{ fan.label || id }}</span>
-                    <v-spacer />
-                    <span class="text-body-2">{{ formatRpm(fan) }} RPM · {{ formatPwm(fan) }}</span>
-                  </div>
-                  <v-sparkline
-                    :model-value="history.fans[id] || []"
-                    color="#2196f3"
-                    fill
-                    :gradient="['color-mix(in srgb, currentColor 70%, transparent)', 'color-mix(in srgb, currentColor 15%, transparent)', 'transparent']"
-                    :line-width="2"
-                    :smooth="20"
-                    :padding="16"
-                    :height="60"
-                    :width="300"
-                  />
-                  <div class="text-caption text-medium-emphasis mt-1">
-                    {{ $t('plugin_pwmfancontrol.curve') }}: {{ fan.config?.curve || '-' }}
-                  </div>
+          <div v-else>
+            <div v-if="fanCount === 0" class="text-center text-medium-emphasis">
+              {{ $t('plugin_pwmfancontrol.no_fans') }}
+            </div>
+            <div v-else>
+              <div v-for="(fan, id) in state.fans" :key="id" class="mb-4">
+                <div class="d-flex align-center mb-2">
+                  <span class="text-subtitle-2">{{ fan.label || id }}</span>
+                  <v-spacer />
+                  <span class="text-body-2">{{ formatRpm(fan) }} RPM · {{ getFanTemp(id) }}</span>
+                </div>
+                <DualLineChart
+                  :series1="history.fans[id] || []"
+                  :series2="getFanSensorHistory(id)"
+                  color1="#2196f3"
+                  color2="#fa0"
+                  :width="300"
+                  :height="60"
+                  :smooth="20"
+                  :padding="16"
+                  :line-width="2"
+                />
+                <div class="text-caption text-medium-emphasis mt-1">
+                  {{ $t('plugin_pwmfancontrol.curve') }}: {{ fan.config?.curve || '-' }}
                 </div>
               </div>
-            </v-col>
-            <v-col cols="12" md="6">
-              <div class="text-subtitle-1 font-weight-medium mb-3">{{ $t('plugin_pwmfancontrol.sensors') }}</div>
-              <div v-if="sensorCount === 0" class="text-center text-medium-emphasis">
-                {{ $t('plugin_pwmfancontrol.no_sensors') }}
-              </div>
-              <div v-else>
-                <div v-for="(sensor, id) in state.sensors" :key="id" class="mb-4">
-                  <div class="d-flex align-center mb-2">
-                    <span class="text-subtitle-2">{{ sensor.label || id }}</span>
-                    <v-spacer />
-                    <span class="text-body-2">{{ formatTemp(sensor) }}</span>
-                  </div>
-                  <v-sparkline
-                    :model-value="history.sensors[id] || []"
-                    color="#fa0"
-                    fill
-                    :gradient="['color-mix(in srgb, currentColor 70%, transparent)', 'color-mix(in srgb, currentColor 15%, transparent)', 'transparent']"
-                    :line-width="2"
-                    :smooth="20"
-                    :padding="16"
-                    :height="60"
-                    :width="300"
-                  />
-                </div>
-              </div>
-            </v-col>
-          </v-row>
+            </div>
+          </div>
         </v-card-text>
       </v-card>
 
@@ -249,6 +220,7 @@ import { EditorView, basicSetup } from 'codemirror';
 import { EditorState } from '@codemirror/state';
 import { yaml } from '@codemirror/lang-yaml';
 import { oneDark } from '@codemirror/theme-one-dark';
+import DualLineChart from './components/DualLineChart.vue';
 
 const PLUGIN_NAME = 'pwmfancontrol';
 // Persistent plugin dir on the USB stick (MOS runs from RAM; /etc is volatile)
@@ -286,11 +258,12 @@ const settings = reactive({
 const state = reactive({
   fans: {},
   sensors: {},
+  curves: {},
 });
 
-// Rolling history buffer for sparklines (ephemeral, client-side only).
+// Rolling history buffer for the live charts (ephemeral, client-side only).
 // Each fan/sensor gets an array of the last N samples.
-const HISTORY_LENGTH = 30; // 30 samples × 5 s = 150 s ≈ 2.5 min
+const HISTORY_LENGTH = 30; // 30 samples x 2 s = 60 s
 const history = reactive({
   fans: {},   // { [id]: number[] } - RPM history
   sensors: {}, // { [id]: number[] } - temperature history (in °C)
@@ -308,7 +281,6 @@ let statusInterval = null;
 let stateInterval = null;
 
 const fanCount = computed(() => Object.keys(state.fans).length);
-const sensorCount = computed(() => Object.keys(state.sensors).length);
 
 const getAuthHeaders = () => ({
   Authorization: 'Bearer ' + localStorage.getItem('authToken'),
@@ -351,6 +323,43 @@ const formatTemp = (sensor) => {
   return (value / 1000).toFixed(1) + ' °C';
 };
 
+// Get the sensor ID that drives a fan (via its curve)
+const getFanSensor = (fanId) => {
+  const fan = state.fans[fanId];
+  if (!fan || !fan.config || !fan.config.curve) return null;
+
+  const curveId = fan.config.curve;
+  const curve = state.curves[curveId];
+  if (!curve || !curve.config) return null;
+
+  // The curve config has a type-specific key (linear, staircase, pid, function)
+  const types = ['linear', 'staircase', 'pid', 'function'];
+  for (const type of types) {
+    if (curve.config[type] && curve.config[type].sensor) {
+      return curve.config[type].sensor;
+    }
+  }
+  return null;
+};
+
+// Get the current temperature of the sensor that drives a fan
+const getFanTemp = (fanId) => {
+  const sensorId = getFanSensor(fanId);
+  if (!sensorId) return '-';
+
+  const sensor = state.sensors[sensorId];
+  if (!sensor) return '-';
+
+  return formatTemp(sensor);
+};
+
+// Get the temperature history for the sensor that drives a fan
+const getFanSensorHistory = (fanId) => {
+  const sensorId = getFanSensor(fanId);
+  if (!sensorId) return [];
+  return history.sensors[sensorId] || [];
+};
+
 const fetchStatus = async () => {
   try {
     const data = await query(['status'], 10, true);
@@ -374,11 +383,13 @@ const fetchState = async () => {
       stateError.value = '';
       state.fans = data.output.fans || {};
       state.sensors = data.output.sensors || {};
+      state.curves = data.output.curves || {};
       pushHistory();
     } else {
       stateError.value = t('plugin_pwmfancontrol.api_unreachable');
       state.fans = {};
       state.sensors = {};
+      state.curves = {};
     }
   } catch (e) {
     stateError.value = t('plugin_pwmfancontrol.api_unreachable');

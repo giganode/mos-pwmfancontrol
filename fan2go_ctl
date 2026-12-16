@@ -205,9 +205,11 @@ case "$1" in
     fi
     FANS=$(curl -sf -m 5 "http://${API_HOST}:${API_PORT}/fan/" 2>/dev/null)
     SENSORS=$(curl -sf -m 5 "http://${API_HOST}:${API_PORT}/sensor/" 2>/dev/null)
+    CURVES=$(curl -sf -m 5 "http://${API_HOST}:${API_PORT}/curve/" 2>/dev/null)
     [ -z "$FANS" ] && FANS='{}'
     [ -z "$SENSORS" ] && SENSORS='{}'
-    if ! jq -cn --argjson fans "$FANS" --argjson sensors "$SENSORS" '{fans:$fans,sensors:$sensors}' 2>/dev/null; then
+    [ -z "$CURVES" ] && CURVES='{}'
+    if ! jq -cn --argjson fans "$FANS" --argjson sensors "$SENSORS" --argjson curves "$CURVES" '{fans:$fans,sensors:$sensors,curves:$curves}' 2>/dev/null; then
       echo '{"error":"invalid_api_response"}'
     fi
     exit 0
