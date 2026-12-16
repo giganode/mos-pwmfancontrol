@@ -1,22 +1,24 @@
 <template>
-  <svg :width="width" :height="height" class="dual-line-chart">
-    <defs>
-      <linearGradient :id="gradientId1" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" :stop-color="color1" stop-opacity="0.7" />
-        <stop offset="50%" :stop-color="color1" stop-opacity="0.15" />
-        <stop offset="100%" :stop-color="color1" stop-opacity="0" />
-      </linearGradient>
-      <linearGradient :id="gradientId2" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" :stop-color="color2" stop-opacity="0.7" />
-        <stop offset="50%" :stop-color="color2" stop-opacity="0.15" />
-        <stop offset="100%" :stop-color="color2" stop-opacity="0" />
-      </linearGradient>
-    </defs>
-    <path :d="areaPath1" :fill="`url(#${gradientId1})`" />
-    <path :d="linePath1" :stroke="color1" fill="none" :stroke-width="lineWidth" />
-    <path :d="areaPath2" :fill="`url(#${gradientId2})`" />
-    <path :d="linePath2" :stroke="color2" fill="none" :stroke-width="lineWidth" />
-  </svg>
+  <div class="dual-line-chart" :style="{ height: height + 'px' }">
+    <svg :viewBox="`0 0 ${viewWidth} ${height}`" width="100%" :height="height" preserveAspectRatio="none">
+      <defs>
+        <linearGradient :id="gradientId1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" :stop-color="color1" stop-opacity="0.7" />
+          <stop offset="50%" :stop-color="color1" stop-opacity="0.15" />
+          <stop offset="100%" :stop-color="color1" stop-opacity="0" />
+        </linearGradient>
+        <linearGradient :id="gradientId2" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" :stop-color="color2" stop-opacity="0.7" />
+          <stop offset="50%" :stop-color="color2" stop-opacity="0.15" />
+          <stop offset="100%" :stop-color="color2" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <path :d="areaPath1" :fill="`url(#${gradientId1})`" />
+      <path :d="linePath1" :stroke="color1" fill="none" :stroke-width="lineWidth" vector-effect="non-scaling-stroke" />
+      <path :d="areaPath2" :fill="`url(#${gradientId2})`" />
+      <path :d="linePath2" :stroke="color2" fill="none" :stroke-width="lineWidth" vector-effect="non-scaling-stroke" />
+    </svg>
+  </div>
 </template>
 
 <script setup>
@@ -39,13 +41,9 @@ const props = defineProps({
     type: String,
     default: '#fa0',
   },
-  width: {
-    type: Number,
-    default: 300,
-  },
   height: {
     type: Number,
-    default: 60,
+    default: 80,
   },
   smooth: {
     type: [Boolean, String, Number],
@@ -53,7 +51,7 @@ const props = defineProps({
   },
   padding: {
     type: Number,
-    default: 16,
+    default: 8,
   },
   lineWidth: {
     type: Number,
@@ -61,52 +59,59 @@ const props = defineProps({
   },
 });
 
-// Generate a unique ID for the gradient
-const gradientId1 = `gradient1-${Math.random().toString(36).substr(2, 9)}`;
-const gradientId2 = `gradient2-${Math.random().toString(36).substr(2, 9)}`;
+// Internal coordinate system for the SVG. The chart scales to fill the
+// container width (viewBox + width="100%"), so this only defines the
+// aspect ratio of the drawing surface.
+const viewWidth = 600;
 
-// Normalize a series to its own min/max and map to SVG coordinates
+// Generate a unique ID for the gradient (per component instance)
+const gradientId1 = `dlc1-${Math.random().toString(36).slice(2, 11)}`;
+const gradientId2 = `dlc2-${Math.random().toString(36).slice(2, 11)}`;
+
+// Normalize a series to its own min/max and map to SVG coordinates.
+// A constant series (min === max) is drawn in the middle, not at the
+// bottom, so a flat line is recognizable as "no variation".
 const normalizeSeries = (series) => {
   if (!series || series.length === 0) return [];
-  
+
   const min = Math.min(...series);
   const max = Math.max(...series);
-  const range = max - min || 1; // Avoid division by zero
-  
-  const { width, height, padding } = props;
+  const range = max - min;
+
+  const { height, padding } = props;
   const usableHeight = height - 2 * padding;
-  const usableWidth = width - 2 * padding;
-  
+  const usableWidth = viewWidth - 2 * padding;
+
   return series.map((value, index) => {
     const x = padding + (index / (series.length - 1 || 1)) * usableWidth;
-    const normalized = (value - min) / range;
+    const normalized = range === 0 ? 0.5 : (value - min) / range;
     const y = padding + (1 - normalized) * usableHeight;
     return { x, y };
   });
 };
 
-// Generate a smooth SVG path through the points using Catmull-Rom to Bezier conversion
+// Generate a smooth SVG path through the points (cubic bezier through
+// the sampled points, control points derived from neighbour direction).
 const smoothPath = (points) => {
   if (!points || points.length < 2) return '';
-  
+
   const smoothValue = typeof props.smooth === 'number' ? props.smooth / 100 : 0.2;
-  
+
   let path = `M ${points[0].x} ${points[0].y}`;
-  
+
   for (let i = 1; i < points.length; i++) {
     const prev = points[i - 1];
     const curr = points[i];
     const next = points[i + 1] || curr;
-    
-    // Calculate control points for cubic bezier
+
     const cp1x = prev.x + (curr.x - prev.x) * smoothValue;
     const cp1y = prev.y + (curr.y - prev.y) * smoothValue;
     const cp2x = curr.x - (next.x - prev.x) * smoothValue;
     const cp2y = curr.y - (next.y - prev.y) * smoothValue;
-    
+
     path += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${curr.x} ${curr.y}`;
   }
-  
+
   return path;
 };
 
@@ -133,6 +138,12 @@ const areaPath2 = computed(() => areaPath(points2.value));
 
 <style scoped>
 .dual-line-chart {
+  width: 100%;
   overflow: visible;
+}
+
+.dual-line-chart svg {
+  display: block;
+  width: 100%;
 }
 </style>

@@ -112,25 +112,30 @@
             <div v-if="fanCount === 0" class="text-center text-medium-emphasis">
               {{ $t('plugin_pwmfancontrol.no_fans') }}
             </div>
-            <div v-else>
-              <div v-for="(fan, id) in state.fans" :key="id" class="mb-4">
-                <div class="d-flex align-center mb-2">
-                  <span class="text-subtitle-2">{{ fan.label || id }}</span>
+            <div v-else class="fan-grid">
+              <div v-for="(fan, id) in state.fans" :key="id" class="fan-tile">
+                <div class="d-flex align-center">
+                  <span class="text-subtitle-2 text-truncate">{{ fan.label || id }}</span>
                   <v-spacer />
-                  <span class="text-body-2">{{ formatRpm(fan) }} RPM · {{ getFanTemp(id) }}</span>
+                  <span class="text-body-2 text-no-wrap">
+                    {{ formatRpm(fan) }} RPM
+                    <span class="text-medium-emphasis">·</span>
+                    {{ formatPwm(fan) }}
+                    <span class="text-medium-emphasis">·</span>
+                    {{ getFanTemp(id) }}
+                  </span>
                 </div>
                 <DualLineChart
                   :series1="history.fans[id] || []"
                   :series2="getFanSensorHistory(id)"
                   color1="#2196f3"
                   color2="#fa0"
-                  :width="300"
-                  :height="60"
+                  :height="70"
                   :smooth="20"
-                  :padding="16"
+                  :padding="8"
                   :line-width="2"
                 />
-                <div class="text-caption text-medium-emphasis mt-1">
+                <div class="text-caption text-medium-emphasis text-truncate">
                   {{ $t('plugin_pwmfancontrol.curve') }}: {{ fan.config?.curve || '-' }}
                 </div>
               </div>
@@ -695,5 +700,21 @@ onUnmounted(() => {
   word-break: break-word;
   max-height: 60vh;
   overflow-y: auto;
+}
+
+.fan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.fan-tile {
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.24);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.fan-tile .dual-line-chart {
+  margin-top: 4px;
 }
 </style>
