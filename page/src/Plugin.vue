@@ -643,8 +643,8 @@ onMounted(async () => {
   await nextTick();
   createConfigEditor();
 
-  statusInterval = setInterval(fetchStatus, 5000);
-  stateInterval = setInterval(fetchState, 5000);
+  statusInterval = setInterval(fetchStatus, 2000);
+  stateInterval = setInterval(fetchState, 2000);
 });
 
 onUnmounted(() => {
