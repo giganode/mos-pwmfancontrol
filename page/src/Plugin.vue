@@ -110,48 +110,59 @@
           </div>
           <v-row v-else>
             <v-col cols="12" md="6">
-              <div class="text-subtitle-1 font-weight-medium mb-2">{{ $t('plugin_pwmfancontrol.fans') }}</div>
-              <v-table density="compact">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th class="text-right">{{ $t('plugin_pwmfancontrol.rpm') }}</th>
-                    <th class="text-right">{{ $t('plugin_pwmfancontrol.pwm') }}</th>
-                    <th class="text-right">{{ $t('plugin_pwmfancontrol.curve') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(fan, id) in state.fans" :key="id">
-                    <td>{{ fan.label || id }}</td>
-                    <td class="text-right">{{ formatRpm(fan) }}</td>
-                    <td class="text-right">{{ formatPwm(fan) }}</td>
-                    <td class="text-right">{{ fan.config?.curve || '-' }}</td>
-                  </tr>
-                  <tr v-if="fanCount === 0">
-                    <td colspan="4" class="text-center text-medium-emphasis">{{ $t('plugin_pwmfancontrol.no_fans') }}</td>
-                  </tr>
-                </tbody>
-              </v-table>
+              <div class="text-subtitle-1 font-weight-medium mb-3">{{ $t('plugin_pwmfancontrol.fans') }}</div>
+              <div v-if="fanCount === 0" class="text-center text-medium-emphasis">
+                {{ $t('plugin_pwmfancontrol.no_fans') }}
+              </div>
+              <div v-else>
+                <div v-for="(fan, id) in state.fans" :key="id" class="mb-4">
+                  <div class="d-flex align-center mb-2">
+                    <span class="text-subtitle-2">{{ fan.label || id }}</span>
+                    <v-spacer />
+                    <span class="text-body-2">{{ formatRpm(fan) }} RPM · {{ formatPwm(fan) }}</span>
+                  </div>
+                  <v-sparkline
+                    :model-value="history.fans[id] || []"
+                    color="#2196f3"
+                    fill
+                    :gradient="['color-mix(in srgb, currentColor 70%, transparent)', 'color-mix(in srgb, currentColor 15%, transparent)', 'transparent']"
+                    :line-width="2"
+                    :smooth="20"
+                    :padding="16"
+                    :height="60"
+                    :width="300"
+                  />
+                  <div class="text-caption text-medium-emphasis mt-1">
+                    {{ $t('plugin_pwmfancontrol.curve') }}: {{ fan.config?.curve || '-' }}
+                  </div>
+                </div>
+              </div>
             </v-col>
             <v-col cols="12" md="6">
-              <div class="text-subtitle-1 font-weight-medium mb-2">{{ $t('plugin_pwmfancontrol.sensors') }}</div>
-              <v-table density="compact">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th class="text-right">{{ $t('plugin_pwmfancontrol.temperature') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(sensor, id) in state.sensors" :key="id">
-                    <td>{{ sensor.label || id }}</td>
-                    <td class="text-right">{{ formatTemp(sensor) }}</td>
-                  </tr>
-                  <tr v-if="sensorCount === 0">
-                    <td colspan="2" class="text-center text-medium-emphasis">{{ $t('plugin_pwmfancontrol.no_sensors') }}</td>
-                  </tr>
-                </tbody>
-              </v-table>
+              <div class="text-subtitle-1 font-weight-medium mb-3">{{ $t('plugin_pwmfancontrol.sensors') }}</div>
+              <div v-if="sensorCount === 0" class="text-center text-medium-emphasis">
+                {{ $t('plugin_pwmfancontrol.no_sensors') }}
+              </div>
+              <div v-else>
+                <div v-for="(sensor, id) in state.sensors" :key="id" class="mb-4">
+                  <div class="d-flex align-center mb-2">
+                    <span class="text-subtitle-2">{{ sensor.label || id }}</span>
+                    <v-spacer />
+                    <span class="text-body-2">{{ formatTemp(sensor) }}</span>
+                  </div>
+                  <v-sparkline
+                    :model-value="history.sensors[id] || []"
+                    color="#fa0"
+                    fill
+                    :gradient="['color-mix(in srgb, currentColor 70%, transparent)', 'color-mix(in srgb, currentColor 15%, transparent)', 'transparent']"
+                    :line-width="2"
+                    :smooth="20"
+                    :padding="16"
+                    :height="60"
+                    :width="300"
+                  />
+                </div>
+              </div>
             </v-col>
           </v-row>
         </v-card-text>
@@ -277,6 +288,14 @@ const state = reactive({
   sensors: {},
 });
 
+// Rolling history buffer for sparklines (ephemeral, client-side only).
+// Each fan/sensor gets an array of the last N samples.
+const HISTORY_LENGTH = 30; // 30 samples × 5 s = 150 s ≈ 2.5 min
+const history = reactive({
+  fans: {},   // { [id]: number[] } - RPM history
+  sensors: {}, // { [id]: number[] } - temperature history (in °C)
+});
+
 const stateError = ref('');
 const configContent = ref('');
 const configPath = CONFIG_PATH;
@@ -355,6 +374,7 @@ const fetchState = async () => {
       stateError.value = '';
       state.fans = data.output.fans || {};
       state.sensors = data.output.sensors || {};
+      pushHistory();
     } else {
       stateError.value = t('plugin_pwmfancontrol.api_unreachable');
       state.fans = {};
@@ -364,6 +384,28 @@ const fetchState = async () => {
     stateError.value = t('plugin_pwmfancontrol.api_unreachable');
   } finally {
     stateLoading.value = false;
+  }
+};
+
+// Push current values into the rolling history buffer.
+// For fans: RPM (or rpmMovingAvg as fallback).
+// For sensors: temperature in °C (movingAvg or value, divided by 1000).
+const pushHistory = () => {
+  for (const [id, fan] of Object.entries(state.fans)) {
+    if (!history.fans[id]) history.fans[id] = [];
+    const rpm = fan.rpm ?? fan.rpmMovingAvg ?? 0;
+    history.fans[id].push(rpm);
+    if (history.fans[id].length > HISTORY_LENGTH) {
+      history.fans[id].shift();
+    }
+  }
+  for (const [id, sensor] of Object.entries(state.sensors)) {
+    if (!history.sensors[id]) history.sensors[id] = [];
+    const temp = (sensor.movingAvg ?? sensor.value ?? 0) / 1000;
+    history.sensors[id].push(temp);
+    if (history.sensors[id].length > HISTORY_LENGTH) {
+      history.sensors[id].shift();
+    }
   }
 };
 
