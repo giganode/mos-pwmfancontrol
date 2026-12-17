@@ -37,7 +37,7 @@
       <span class="tick" :style="{ color: color2 }">{{ formatValue(max2) }}</span>
       <span class="tick" :style="{ color: color2 }">{{ formatValue(min2) }}</span>
     </div>
-    <div v-if="xLabels.length" class="axis-x">
+    <div class="axis-x">
       <span>{{ xLabels[0] }}</span>
       <span>{{ xLabels[1] }}</span>
       <span>{{ xLabels[2] }}</span>
@@ -81,10 +81,18 @@ const props = defineProps({
     type: Number,
     default: 2,
   },
-  // seconds per sample, used to label the time axis (e.g. "-60s … 0s")
+  // seconds per sample, used for the time mapping (e.g. "-60s … 0s")
   sampleInterval: {
     type: Number,
     default: 2,
+  },
+  // total width of the time axis in seconds. The axis always represents the
+  // full window (default 60s = 30 samples × 2s polling), independent of how
+  // much data is currently buffered; a partially filled buffer simply leaves
+  // the left part of the axis without data.
+  windowSeconds: {
+    type: Number,
+    default: 60,
   },
 });
 
@@ -107,12 +115,19 @@ const normalizeSeries = (series) => {
   const max = Math.max(...series);
   const range = max - min;
 
-  const { height, padding } = props;
+  const { height, padding, windowSeconds, sampleInterval } = props;
   const usableHeight = height - 2 * padding;
   const usableWidth = viewWidth - 2 * padding;
+  const interval = sampleInterval || 2;
+  const window = windowSeconds || 60;
+  const n = series.length;
 
   return series.map((value, index) => {
-    const x = padding + (index / (series.length - 1 || 1)) * usableWidth;
+    // Map samples onto the fixed time axis: the newest sample sits at the
+    // right edge ("0s" = now), older ones step left by the polling interval.
+    // A partially filled buffer simply leaves the left part without data.
+    const age = (n - 1 - index) * interval;
+    const x = padding + ((window - age) / window) * usableWidth;
     const normalized = range === 0 ? 0.5 : (value - min) / range;
     const y = padding + (1 - normalized) * usableHeight;
     return { x, y };
@@ -177,14 +192,13 @@ const formatValue = (v) => {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 };
 
-// Time-axis labels: relative seconds across the visible window. The rightmost
-// label is "0s" (= now), keeping the axis fully numeric and consistent.
+// Time-axis labels: relative seconds across the fixed window. The axis always
+// spans the full buffer window (default 60s), independent of how many samples
+// are currently buffered, so the labels stay stable round numbers
+// ("-60s … -30s … 0s") and never jump while the buffer fills.
 const xLabels = computed(() => {
-  const n = Math.max(props.series1 ? props.series1.length : 0, props.series2 ? props.series2.length : 0);
-  if (n < 2) return [];
-  const windowSeconds = (n - 1) * (props.sampleInterval || 2);
-  const half = Math.round(windowSeconds / 2);
-  return [`-${windowSeconds}s`, `-${half}s`, '0s'];
+  const w = props.windowSeconds || 60;
+  return [`-${w}s`, `-${w / 2}s`, '0s'];
 });
 </script>
 
