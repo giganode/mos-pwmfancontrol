@@ -1,6 +1,18 @@
 <template>
-  <div class="dual-line-chart" :style="{ height: height + 'px' }">
-    <svg :viewBox="`0 0 ${viewWidth} ${height}`" width="100%" :height="height" preserveAspectRatio="none">
+  <div class="dual-line-chart">
+    <div
+      class="axis-y axis-y-left"
+      :style="{ paddingTop: padding + 'px', paddingBottom: padding + 'px' }"
+    >
+      <span class="tick" :style="{ color: color1 }">{{ formatValue(max1) }}</span>
+      <span class="tick" :style="{ color: color1 }">{{ formatValue(min1) }}</span>
+    </div>
+    <svg
+      class="chart-svg"
+      :viewBox="`0 0 ${viewWidth} ${height}`"
+      :style="{ height: height + 'px' }"
+      preserveAspectRatio="none"
+    >
       <defs>
         <linearGradient :id="gradientId1" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" :stop-color="color1" stop-opacity="0.7" />
@@ -18,6 +30,18 @@
       <path :d="areaPath2" :fill="`url(#${gradientId2})`" />
       <path :d="linePath2" :stroke="color2" fill="none" :stroke-width="lineWidth" vector-effect="non-scaling-stroke" />
     </svg>
+    <div
+      class="axis-y axis-y-right"
+      :style="{ paddingTop: padding + 'px', paddingBottom: padding + 'px' }"
+    >
+      <span class="tick" :style="{ color: color2 }">{{ formatValue(max2) }}</span>
+      <span class="tick" :style="{ color: color2 }">{{ formatValue(min2) }}</span>
+    </div>
+    <div v-if="xLabels.length" class="axis-x">
+      <span>{{ xLabels[0] }}</span>
+      <span>{{ xLabels[1] }}</span>
+      <span>{{ xLabels[2] }}</span>
+    </div>
   </div>
 </template>
 
@@ -54,6 +78,11 @@ const props = defineProps({
     default: 8,
   },
   lineWidth: {
+    type: Number,
+    default: 2,
+  },
+  // seconds per sample, used to label the time axis (e.g. "-60s … 0s")
+  sampleInterval: {
     type: Number,
     default: 2,
   },
@@ -134,16 +163,75 @@ const linePath2 = computed(() => smoothPath(points2.value));
 
 const areaPath1 = computed(() => areaPath(points1.value));
 const areaPath2 = computed(() => areaPath(points2.value));
+
+// Min/max of each series (for the value labels at the edges).
+const min1 = computed(() => (props.series1 && props.series1.length ? Math.min(...props.series1) : null));
+const max1 = computed(() => (props.series1 && props.series1.length ? Math.max(...props.series1) : null));
+const min2 = computed(() => (props.series2 && props.series2.length ? Math.min(...props.series2) : null));
+const max2 = computed(() => (props.series2 && props.series2.length ? Math.max(...props.series2) : null));
+
+// Format a value for the axis labels: integers stay integers, otherwise
+// one decimal place (e.g. RPM "720", temperature "27.5").
+const formatValue = (v) => {
+  if (v === null || v === undefined) return '–';
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+};
+
+// Time-axis labels: relative seconds across the visible window. The rightmost
+// label is "0s" (= now), keeping the axis fully numeric and consistent.
+const xLabels = computed(() => {
+  const n = Math.max(props.series1 ? props.series1.length : 0, props.series2 ? props.series2.length : 0);
+  if (n < 2) return [];
+  const windowSeconds = (n - 1) * (props.sampleInterval || 2);
+  const half = Math.round(windowSeconds / 2);
+  return [`-${windowSeconds}s`, `-${half}s`, '0s'];
+});
 </script>
 
 <style scoped>
 .dual-line-chart {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto auto;
+  gap: 2px 6px;
   width: 100%;
-  overflow: visible;
 }
 
-.dual-line-chart svg {
+.axis-y {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.axis-y-left {
+  grid-column: 1;
+  grid-row: 1;
+  text-align: right;
+}
+
+.axis-y-right {
+  grid-column: 3;
+  grid-row: 1;
+  text-align: left;
+}
+
+.chart-svg {
+  grid-column: 2;
+  grid-row: 1;
   display: block;
   width: 100%;
+}
+
+.axis-x {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  line-height: 1.2;
+  opacity: 0.7;
 }
 </style>
