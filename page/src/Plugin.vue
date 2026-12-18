@@ -134,6 +134,8 @@
                   :smooth="20"
                   :padding="8"
                   :line-width="2"
+                  unit1="RPM"
+                  unit2="°C"
                 />
                 <div class="text-caption text-medium-emphasis text-truncate">
                   {{ $t('plugin_pwmfancontrol.curve') }}: {{ fan.config?.curve || '-' }}

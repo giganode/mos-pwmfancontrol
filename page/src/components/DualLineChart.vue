@@ -7,29 +7,49 @@
       <span class="tick" :style="{ color: color1 }">{{ formatValue(max1) }}</span>
       <span class="tick" :style="{ color: color1 }">{{ formatValue(min1) }}</span>
     </div>
-    <svg
-      class="chart-svg"
-      :viewBox="`0 0 ${viewWidth} ${height}`"
-      :style="{ height: height + 'px' }"
-      preserveAspectRatio="none"
-    >
-      <defs>
-        <linearGradient :id="gradientId1" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" :stop-color="color1" stop-opacity="0.7" />
-          <stop offset="50%" :stop-color="color1" stop-opacity="0.15" />
-          <stop offset="100%" :stop-color="color1" stop-opacity="0" />
-        </linearGradient>
-        <linearGradient :id="gradientId2" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" :stop-color="color2" stop-opacity="0.7" />
-          <stop offset="50%" :stop-color="color2" stop-opacity="0.15" />
-          <stop offset="100%" :stop-color="color2" stop-opacity="0" />
-        </linearGradient>
-      </defs>
-      <path :d="areaPath1" :fill="`url(#${gradientId1})`" />
-      <path :d="linePath1" :stroke="color1" fill="none" :stroke-width="lineWidth" vector-effect="non-scaling-stroke" />
-      <path :d="areaPath2" :fill="`url(#${gradientId2})`" />
-      <path :d="linePath2" :stroke="color2" fill="none" :stroke-width="lineWidth" vector-effect="non-scaling-stroke" />
-    </svg>
+    <div class="plot" @mousemove="onPlotMove" @mouseleave="onPlotLeave">
+      <svg
+        class="chart-svg"
+        :viewBox="`0 0 ${viewWidth} ${height}`"
+        :style="{ height: height + 'px' }"
+        preserveAspectRatio="none"
+      >
+        <defs>
+          <linearGradient :id="gradientId1" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" :stop-color="color1" stop-opacity="0.7" />
+            <stop offset="50%" :stop-color="color1" stop-opacity="0.15" />
+            <stop offset="100%" :stop-color="color1" stop-opacity="0" />
+          </linearGradient>
+          <linearGradient :id="gradientId2" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" :stop-color="color2" stop-opacity="0.7" />
+            <stop offset="50%" :stop-color="color2" stop-opacity="0.15" />
+            <stop offset="100%" :stop-color="color2" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <path :d="areaPath1" :fill="`url(#${gradientId1})`" />
+        <path :d="linePath1" :stroke="color1" fill="none" :stroke-width="lineWidth" vector-effect="non-scaling-stroke" />
+        <path :d="areaPath2" :fill="`url(#${gradientId2})`" />
+        <path :d="linePath2" :stroke="color2" fill="none" :stroke-width="lineWidth" vector-effect="non-scaling-stroke" />
+      </svg>
+      <template v-if="hover">
+        <div class="crosshair" :style="{ left: hover.xPct + '%' }"></div>
+        <div
+          v-for="(row, i) in hover.rows"
+          :key="i"
+          class="hover-dot"
+          :style="{ left: row.xPct + '%', top: row.yPct + '%', background: row.color }"
+        ></div>
+        <div class="hover-tooltip" :style="tooltipStyle">
+          <div class="tooltip-time">{{ hover.time }}</div>
+          <div
+            v-for="(row, i) in hover.rows"
+            :key="i"
+            class="tooltip-row"
+            :style="{ color: row.color }"
+          >{{ row.text }}</div>
+        </div>
+      </template>
+    </div>
     <div
       class="axis-y axis-y-right"
       :style="{ paddingTop: padding + 'px', paddingBottom: padding + 'px' }"
@@ -46,7 +66,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 const props = defineProps({
   series1: {
@@ -93,6 +113,15 @@ const props = defineProps({
   windowSeconds: {
     type: Number,
     default: 60,
+  },
+  // unit appended to the hover tooltip values (e.g. "RPM", "°C")
+  unit1: {
+    type: String,
+    default: '',
+  },
+  unit2: {
+    type: String,
+    default: '',
   },
 });
 
@@ -200,6 +229,81 @@ const xLabels = computed(() => {
   const w = props.windowSeconds || 60;
   return [`-${w}s`, `-${w / 2}s`, '0s'];
 });
+
+// Hover interaction: map the cursor position back onto the time axis, snap to
+// the nearest sample and show a crosshair, value dots and a tooltip with the
+// exact readings at that point in time.
+const hoverAge = ref(null); // seconds since "now" under the cursor; null = not hovering
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+const onPlotMove = (e) => {
+  const rect = e.currentTarget.getBoundingClientRect();
+  if (!rect.width) return;
+
+  const { padding, windowSeconds } = props;
+  const svgX = ((e.clientX - rect.left) / rect.width) * viewWidth;
+  const usableWidth = viewWidth - 2 * padding;
+  const frac = clamp((svgX - padding) / usableWidth, 0, 1);
+
+  hoverAge.value = (1 - frac) * (windowSeconds || 60);
+};
+
+const onPlotLeave = () => {
+  hoverAge.value = null;
+};
+
+const hover = computed(() => {
+  if (hoverAge.value === null) return null;
+
+  const { height, padding, windowSeconds, sampleInterval } = props;
+  const usableHeight = height - 2 * padding;
+  const usableWidth = viewWidth - 2 * padding;
+  const window = windowSeconds || 60;
+  const interval = sampleInterval || 2;
+
+  const build = (series, color, unit) => {
+    const n = series ? series.length : 0;
+    if (!n) return null;
+
+    const idx = clamp(Math.round(n - 1 - hoverAge.value / interval), 0, n - 1);
+    const min = Math.min(...series);
+    const max = Math.max(...series);
+    const range = max - min;
+    const normalized = range === 0 ? 0.5 : (series[idx] - min) / range;
+    const age = (n - 1 - idx) * interval;
+
+    return {
+      color,
+      text: `${formatValue(series[idx])}${unit ? ` ${unit}` : ''}`,
+      xPct: ((padding + ((window - age) / window) * usableWidth) / viewWidth) * 100,
+      yPct: ((padding + (1 - normalized) * usableHeight) / height) * 100,
+      age,
+    };
+  };
+
+  const rows = [build(props.series1, props.color1, props.unit1), build(props.series2, props.color2, props.unit2)].filter(Boolean);
+  if (!rows.length) return null;
+
+  const anchor = rows[0];
+  return {
+    rows,
+    xPct: anchor.xPct,
+    time: anchor.age === 0 ? '0s' : `-${anchor.age}s`,
+  };
+});
+
+// The tooltip anchors at the crosshair and flips to the other side near the
+// right edge so it never leaves the tile.
+const tooltipStyle = computed(() => {
+  if (!hover.value) return {};
+
+  const x = hover.value.xPct;
+  return {
+    left: `${x}%`,
+    transform: x > 55 ? 'translateX(calc(-100% + 6px))' : 'translateX(-6px)',
+  };
+});
 </script>
 
 <style scoped>
@@ -232,11 +336,54 @@ const xLabels = computed(() => {
   text-align: left;
 }
 
-.chart-svg {
+.plot {
   grid-column: 2;
   grid-row: 1;
+  position: relative;
+}
+
+.chart-svg {
   display: block;
   width: 100%;
+}
+
+.crosshair {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid currentColor;
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.hover-dot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.hover-tooltip {
+  position: absolute;
+  top: 2px;
+  z-index: 1;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(18, 18, 18, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tooltip-time {
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .axis-x {
