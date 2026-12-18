@@ -97,12 +97,6 @@
         <v-card-title class="d-flex align-center">
           <v-icon class="mr-2">mdi-speedometer</v-icon>
           <span>{{ $t('plugin_pwmfancontrol.live_data') }}</span>
-          <v-spacer />
-          <v-btn
-            size="small" variant="text" icon="mdi-refresh"
-            :loading="stateLoading"
-            @click="fetchState"
-          />
         </v-card-title>
         <v-card-text>
           <div v-if="stateError" class="text-subtitle-2 text-medium-emphasis">
@@ -244,7 +238,6 @@ const stopping = ref(false);
 const restarting = ref(false);
 const overlay = ref(false);
 const loadingConfig = ref(false);
-const stateLoading = ref(false);
 const toolDialog = ref(false);
 const toolLoading = ref(false);
 const toolMode = ref('detect');
@@ -383,7 +376,6 @@ const fetchStatus = async () => {
 };
 
 const fetchState = async () => {
-  stateLoading.value = true;
   try {
     const data = await query(['state'], 10, true);
     if (data.success && data.output && typeof data.output === 'object' && !data.output.error) {
@@ -400,8 +392,6 @@ const fetchState = async () => {
     }
   } catch (e) {
     stateError.value = t('plugin_pwmfancontrol.api_unreachable');
-  } finally {
-    stateLoading.value = false;
   }
 };
 
