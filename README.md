@@ -13,7 +13,8 @@ curves, with a web UI inside MOS and persistent fan curve data.
 - Web UI in MOS:
   - service status (running, version, PID)
   - YAML config editor with auto-reload of the running daemon
-  - live fan and sensor data (RPM, PWM, temperatures)
+  - live fan and sensor data (RPM, PWM, temperatures), with rolling
+    60-second history charts per fan and hover tooltips
   - tools: hardware detection and config validation
 - Optional auto-start on boot
 - Read-only REST API of fan2go for live data (localhost)
